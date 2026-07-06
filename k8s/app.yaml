@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-gateway-app
+  namespace: llm-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm-gateway-app
+  template:
+    metadata:
+      labels:
+        app: llm-gateway-app
+    spec:
+      containers:
+        - name: llm-gateway-app
+          image: llm-inference-gateway-app:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          env:
+            - name: REDIS_HOST
+              value: redis
+            - name: REDIS_PORT
+              value: "6379"
+            - name: REDIS_DB
+              value: "0"
+            - name: CACHE_TTL
+              value: "3600"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-gateway-app
+  namespace: llm-gateway
+spec:
+  type: NodePort
+  selector:
+    app: llm-gateway-app
+  ports:
+    - port: 8000
+      targetPort: 8000
+      nodePort: 30080

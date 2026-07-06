@@ -89,3 +89,87 @@ Grafana 默认账号密码：admin / admin
 - 使用 Grafana 构建可视化监控面板
 - 使用 Docker Compose 编排 app、redis、prometheus、grafana 四个服务
 - 后续可扩展接入 vLLM，与 LLM KV Cache 毕业论文方向结合
+
+## Kubernetes / K3s 部署
+
+除了 Docker Compose 版本，本项目也提供 Kubernetes 部署配置，可以将 FastAPI 网关服务和 Redis 缓存服务部署到 K3s 集群中。
+
+Kubernetes 版本包含以下资源：
+
+- Namespace: llm-gateway
+- Redis Deployment
+- Redis Service
+- App Deployment
+- App NodePort Service
+
+### 部署命令
+
+```bash
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/redis.yaml
+kubectl apply -f k8s/app.yaml
+```
+
+查看资源状态：
+
+```bash
+kubectl get all -n llm-gateway
+kubectl get pods -n llm-gateway -o wide
+kubectl get svc -n llm-gateway
+```
+
+### 本地访问 K8s 服务
+
+使用 port-forward 将 Kubernetes Service 转发到本地端口：
+
+```bash
+kubectl port-forward -n llm-gateway service/llm-gateway-app 18000:8000
+```
+
+然后在另一个终端访问：
+
+```bash
+curl http://localhost:18000/health
+```
+
+正常返回：
+
+```json
+{"app":"ok","redis":"ok"}
+```
+
+### 测试 K8s 版缓存链路
+
+第一次请求：
+
+```bash
+curl -X POST "http://localhost:18000/chat" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"请解释一下 Kubernetes 中 Pod 和 Service 的关系","system_prompt":"你是一个云原生面试辅导助手","model":"mock-llm"}'
+```
+
+第一次请求会触发 cache miss，服务调用 Mock LLM 并写入 Redis。
+
+再次发送相同请求，会触发 cache hit，服务直接从 Redis 返回缓存结果。
+
+### Kubernetes 版链路
+
+```text
+User Request
+  -> localhost:18000
+  -> kubectl port-forward
+  -> Service: llm-gateway-app
+  -> Pod: llm-gateway-app
+  -> Service: redis
+  -> Pod: redis
+```
+
+在 Kubernetes 中，App 通过 REDIS_HOST=redis 访问 Redis Service。Kubernetes 内部 DNS 会将 redis 解析为 Redis Service 地址，从而实现服务发现。
+
+### 删除 Kubernetes 资源
+
+```bash
+kubectl delete -f k8s/app.yaml
+kubectl delete -f k8s/redis.yaml
+kubectl delete -f k8s/namespace.yaml
+```
